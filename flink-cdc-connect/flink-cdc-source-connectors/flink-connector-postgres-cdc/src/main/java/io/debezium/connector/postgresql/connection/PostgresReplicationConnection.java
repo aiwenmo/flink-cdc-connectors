@@ -20,7 +20,6 @@ import io.debezium.util.Clock;
 import io.debezium.util.Metronome;
 import org.apache.kafka.connect.errors.ConnectException;
 import org.postgresql.core.BaseConnection;
-import org.postgresql.core.ServerVersion;
 import org.postgresql.replication.PGReplicationStream;
 import org.postgresql.replication.fluent.logical.ChainedLogicalStreamBuilder;
 import org.postgresql.util.PSQLException;
@@ -58,6 +57,9 @@ import static java.lang.Math.toIntExact;
  *
  * <p>Line 571~576, 595~600: ReplicationStream from {@code createReplicationStream} will stop when
  * endingPos reached.
+ *
+ * <p>Version checks use {@code server_version_num} from the regular JDBC connection so a product
+ * version reported by HighGo does not hide PostgreSQL 10+ replication features.
  */
 public class PostgresReplicationConnection extends JdbcConnection implements ReplicationConnection {
 
@@ -435,8 +437,9 @@ public class PostgresReplicationConnection extends JdbcConnection implements Rep
 
         LOGGER.debug("Creating new replication slot '{}' for plugin '{}'", slotName, plugin);
         String tempPart = "";
-        // Exported snapshots are supported in Postgres 9.4+
-        boolean canExportSnapshot = pgConnection().haveMinimumServerVersion(ServerVersion.v9_4);
+        // Exported snapshots are supported in Postgres 9.4+. Use the kernel version: the
+        // replication connection's JDBC metadata follows the product version on HighGo.
+        boolean canExportSnapshot = hasMinimumVersion(PostgresKernelVersion.MIN_LOGICAL_DECODING);
         if ((dropSlotOnClose) && !canExportSnapshot) {
             LOGGER.warn(
                     "A slot marked as temporary or with an exported snapshot was created, "
@@ -750,7 +753,7 @@ public class PostgresReplicationConnection extends JdbcConnection implements Rep
 
     private Boolean hasMinimumVersion(int version) {
         try {
-            return pgConnection().haveMinimumServerVersion(version);
+            return jdbcConnection.kernelVersionNum() >= version;
         } catch (SQLException e) {
             throw new DebeziumException(e);
         }

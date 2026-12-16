@@ -42,7 +42,7 @@ limitations under the License.
         <module>flink-cdc-connect</module>
         <module>flink-cdc-runtime</module>
         <module>flink-cdc-e2e-tests</module>
-        <module>flink-cdc-pipeline-udf-examples</module>
+<!--        <module>flink-cdc-pipeline-udf-examples</module>-->
         <module>flink-cdc-python</module>
         <module>flink-cdc-pipeline-model</module>
     </modules>
@@ -62,7 +62,7 @@ limitations under the License.
     </scm>
 
     <properties>
-        <revision>3.7-SNAPSHOT</revision>
+        <revision>3.7-ss</revision>
         <scala.binary.version>2.12</scala.binary.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <!-- Enforce single fork execution due to heavy mini cluster use in the tests -->
@@ -746,6 +746,19 @@ limitations under the License.
             </plugin>
         </plugins>
     </build>
+
+    <distributionManagement>
+        <repository>
+            <id>sdses-225</id>
+            <name>Release Repository</name>
+            <url>http://192.168.102.20:28080/repository/maven-releases/</url>
+        </repository>
+        <snapshotRepository>
+            <id>sdses-snap-225</id>
+            <name>Snapshots Repository</name>
+            <url>http://192.168.102.20:28080/repository/maven-snapshots/</url>
+        </snapshotRepository>
+    </distributionManagement>
 
     <profiles>
         <profile>

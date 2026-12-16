@@ -106,7 +106,7 @@ public class PostgresDataSourceFactory implements DataSourceFactory {
 
         final Configuration config = context.getFactoryConfiguration();
         String hostname = config.get(HOSTNAME);
-        int port = config.get(PG_PORT);
+        int port = config.get(portOption());
         String pluginName = config.get(DECODING_PLUGIN_NAME);
         String slotName = config.get(SLOT_NAME);
         String username = config.get(USERNAME);
@@ -149,7 +149,7 @@ public class PostgresDataSourceFactory implements DataSourceFactory {
         Map<String, String> configMap = config.toMap();
         Optional<String> databaseName = getValidateDatabaseName(tables);
 
-        PostgresSourceConfigFactory configFactory =
+        PostgresSourceBuilder<RowData> sourceBuilder =
                 PostgresSourceBuilder.PostgresIncrementalSource.<RowData>builder()
                         .hostname(hostname)
                         .port(port)
@@ -161,7 +161,10 @@ public class PostgresDataSourceFactory implements DataSourceFactory {
                         .decodingPluginName(pluginName)
                         .slotName(slotName)
                         .serverTimeZone(serverTimeZone.getId())
-                        .debeziumProperties(getDbzProperties(config, configMap))
+                        .debeziumProperties(getDbzProperties(config, configMap));
+        configureBuilder(sourceBuilder);
+        PostgresSourceConfigFactory configFactory =
+                sourceBuilder
                         .splitSize(splitSize)
                         .splitMetaGroupSize(splitMetaGroupSize)
                         .distributionFactorUpper(distributionFactorUpper)
@@ -243,8 +246,7 @@ public class PostgresDataSourceFactory implements DataSourceFactory {
      * It is only set when it's configured explicitly to keep a property configured via
      * 'debezium.scan.pre-epoch-timestamp.wall-clock-conversion.enabled' effective.
      */
-    private static Properties getDbzProperties(
-            Configuration config, Map<String, String> configMap) {
+    protected Properties getDbzProperties(Configuration config, Map<String, String> configMap) {
         Properties dbzProperties = getDebeziumProperties(configMap);
         config.getOptional(SCAN_PRE_EPOCH_TIMESTAMP_WALL_CLOCK_CONVERSION_ENABLED)
                 .ifPresent(
@@ -270,7 +272,7 @@ public class PostgresDataSourceFactory implements DataSourceFactory {
     @Override
     public Set<ConfigOption<?>> optionalOptions() {
         Set<ConfigOption<?>> options = new HashSet<>();
-        options.add(PG_PORT);
+        options.add(portOption());
         options.add(TABLES_EXCLUDE);
         options.add(DECODING_PLUGIN_NAME);
         options.add(SCAN_INCREMENTAL_SNAPSHOT_CHUNK_SIZE);
@@ -300,6 +302,14 @@ public class PostgresDataSourceFactory implements DataSourceFactory {
     public String identifier() {
         return IDENTIFIER;
     }
+
+    /** Port option. HighGo overrides this with its own default. */
+    protected ConfigOption<Integer> portOption() {
+        return PG_PORT;
+    }
+
+    /** Applies connector-specific builder settings after the common options are set. */
+    protected void configureBuilder(PostgresSourceBuilder<?> builder) {}
 
     private static List<String> getTableList(
             @Nullable List<TableId> tableIdList, Selectors selectors) {

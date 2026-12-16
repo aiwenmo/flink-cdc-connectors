@@ -26,7 +26,8 @@ import io.debezium.jdbc.JdbcConfiguration;
 
 /** A connection pool factory to create pooled Postgres {@link HikariDataSource}. */
 public class PostgresConnectionPoolFactory extends JdbcConnectionPoolFactory {
-    public static final String JDBC_URL_PATTERN = "jdbc:postgresql://%s:%s/%s?ApplicationName=%s";
+    public static final String JDBC_URL_PATTERN = "jdbc:%s://%s:%s/%s?ApplicationName=%s";
+
     private final String applicationName;
 
     public PostgresConnectionPoolFactory(String applicationName) {
@@ -35,11 +36,20 @@ public class PostgresConnectionPoolFactory extends JdbcConnectionPoolFactory {
 
     @Override
     public String getJdbcUrl(JdbcSourceConfig sourceConfig) {
-
+        String scheme = "postgresql";
+        if (sourceConfig.getDbzProperties() != null) {
+            String configured = sourceConfig.getDbzProperties().getProperty("database.jdbc.scheme");
+            if (configured != null && !configured.isEmpty()) {
+                scheme = configured;
+            }
+        }
+        if (!"postgresql".equals(scheme) && !"highgo".equals(scheme)) {
+            throw new IllegalArgumentException("Unsupported JDBC scheme: " + scheme);
+        }
         String hostName = sourceConfig.getHostname();
         int port = sourceConfig.getPort();
         String database = sourceConfig.getDatabaseList().get(0);
-        return String.format(JDBC_URL_PATTERN, hostName, port, database, applicationName);
+        return String.format(JDBC_URL_PATTERN, scheme, hostName, port, database, applicationName);
     }
 
     /**

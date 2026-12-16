@@ -38,7 +38,7 @@ class YarnApplicationDeploymentExecutorTest {
     @ValueSource(
             strings = {
                 "flink-cdc-dist-3.5.0.jar",
-                "flink-cdc-dist-3.7-SNAPSHOT.jar",
+                "flink-cdc-dist-3.7-ss.jar",
                 // Binaries released since 3.6.0 carry a Flink version suffix.
                 "flink-cdc-dist-3.6.0-1.20.jar",
                 "flink-cdc-dist-3.7.0-2.0.jar"

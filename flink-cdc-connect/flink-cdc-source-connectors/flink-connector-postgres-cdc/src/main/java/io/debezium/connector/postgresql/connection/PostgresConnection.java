@@ -74,6 +74,9 @@ import java.util.regex.Pattern;
  *           when querying table 'user%data' (where % is a literal character in the table name), the
  *           LIKE pattern may also match 'user_test_data' (due to '%'). See also:
  *           https://github.com/debezium/debezium/blob/main/debezium-core/src/main/java/io/debezium/jdbc/JdbcConnection.java#L1327
+ *       <li>Resolve the kernel version from {@code server_version_num}. Forks such as HighGo put
+ *           the product version in the startup packet, so JDBC metadata cannot select WAL functions
+ *           or decide whether logical decoding exists.
  *     </ul>
  */
 public class PostgresConnection extends JdbcConnection {
@@ -92,7 +95,7 @@ public class PostgresConnection extends JdbcConnection {
     private static Logger LOGGER = LoggerFactory.getLogger(PostgresConnection.class);
 
     private static final String URL_PATTERN =
-            "jdbc:postgresql://${"
+            "jdbc:%s://${"
                     + JdbcConfiguration.HOSTNAME
                     + "}:${"
                     + JdbcConfiguration.PORT
@@ -100,12 +103,25 @@ public class PostgresConnection extends JdbcConnection {
                     + JdbcConfiguration.DATABASE
                     + "}";
     protected static final ConnectionFactory FACTORY =
-            JdbcConnection.patternBasedFactory(
-                    URL_PATTERN,
-                    org.postgresql.Driver.class.getName(),
-                    PostgresConnection.class.getClassLoader(),
-                    JdbcConfiguration.PORT.withDefault(
-                            PostgresConnectorConfig.PORT.defaultValueAsString()));
+            config -> {
+                String scheme = jdbcScheme(config.getString("jdbc.scheme", "postgresql"));
+                String driverClassName =
+                        config.getString("jdbc.driver", org.postgresql.Driver.class.getName());
+                return JdbcConnection.patternBasedFactory(
+                                String.format(URL_PATTERN, scheme),
+                                driverClassName,
+                                PostgresConnection.class.getClassLoader(),
+                                JdbcConfiguration.PORT.withDefault(
+                                        PostgresConnectorConfig.PORT.defaultValueAsString()))
+                        .connect(config);
+            };
+
+    private static String jdbcScheme(String scheme) throws SQLException {
+        if (!"postgresql".equals(scheme) && !"highgo".equals(scheme)) {
+            throw new SQLException("Unsupported JDBC scheme: " + scheme);
+        }
+        return scheme;
+    }
 
     /**
      * Obtaining a replication slot may fail if there's a pending transaction. We're retrying to get
@@ -577,7 +593,7 @@ public class PostgresConnection extends JdbcConnection {
      */
     public long currentXLogLocation() throws SQLException {
         AtomicLong result = new AtomicLong(0);
-        int majorVersion = connection().getMetaData().getDatabaseMajorVersion();
+        int majorVersion = kernelVersionNum() / 10000;
         query(
                 majorVersion >= 10
                         ? "select (case pg_is_in_recovery() when 't' then pg_last_wal_receive_lsn() else pg_current_wal_lsn() end) AS pg_current_wal_lsn"
@@ -657,11 +673,52 @@ public class PostgresConnection extends JdbcConnection {
         }
     }
 
+    /**
+     * Kernel version in {@code server_version_num} form (for example {@code 120007}).
+     *
+     * <p>JDBC {@link DatabaseMetaData#getDatabaseMajorVersion()} follows the startup parameter
+     * {@code server_version}. HighGo often reports the product version there ({@code 4.5}, {@code
+     * 6.0}, {@code 9.0}), which is not the PostgreSQL kernel that provides logical decoding.
+     */
+    int kernelVersionNum() throws SQLException {
+        try (Statement statement = connection().createStatement()) {
+            Integer kernel = readServerVersionNum(statement);
+            DatabaseMetaData metaData = connection().getMetaData();
+            return PostgresKernelVersion.versionNum(
+                    kernel, metaData.getDatabaseMajorVersion(), metaData.getDatabaseMinorVersion());
+        }
+    }
+
+    static Integer readServerVersionNum(Statement statement) {
+        try (ResultSet resultSet = statement.executeQuery("SHOW server_version_num")) {
+            if (resultSet.next()) {
+                return PostgresKernelVersion.parse(resultSet.getString(1));
+            }
+            return null;
+        } catch (SQLException e) {
+            LOGGER.debug("server_version_num is not available, using JDBC database metadata", e);
+            rollbackQuietly(statement);
+            return null;
+        }
+    }
+
+    private static void rollbackQuietly(Statement statement) {
+        try {
+            Connection connection = statement.getConnection();
+            if (!connection.getAutoCommit()) {
+                connection.rollback();
+            }
+        } catch (SQLException e) {
+            LOGGER.debug("Failed to roll back after reading server_version_num", e);
+        }
+    }
+
     private static void validateServerVersion(Statement statement) throws SQLException {
         DatabaseMetaData metaData = statement.getConnection().getMetaData();
         int majorVersion = metaData.getDatabaseMajorVersion();
         int minorVersion = metaData.getDatabaseMinorVersion();
-        if (majorVersion < 9 || (majorVersion == 9 && minorVersion < 4)) {
+        Integer kernel = readServerVersionNum(statement);
+        if (!PostgresKernelVersion.accepts(kernel, majorVersion, minorVersion)) {
             throw new SQLException("Cannot connect to a version of Postgres lower than 9.4");
         }
     }

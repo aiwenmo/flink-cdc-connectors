@@ -82,6 +82,12 @@ public class PostgresSourceBuilder<T> {
         return this;
     }
 
+    /** JDBC driver class. The default is the PostgreSQL driver. */
+    public PostgresSourceBuilder<T> driverClassName(String driverClassName) {
+        this.configFactory.driverClassName(driverClassName);
+        return this;
+    }
+
     /** Integer port number of the Postgres database server. */
     public PostgresSourceBuilder<T> port(int port) {
         this.configFactory.port(port);

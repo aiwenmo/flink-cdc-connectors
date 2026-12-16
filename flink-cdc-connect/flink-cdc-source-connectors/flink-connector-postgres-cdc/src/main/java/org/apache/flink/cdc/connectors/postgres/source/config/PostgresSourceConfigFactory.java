@@ -42,6 +42,8 @@ public class PostgresSourceConfigFactory extends JdbcSourceConfigFactory {
 
     private static final String JDBC_DRIVER = "org.postgresql.Driver";
 
+    private String driverClassName = JDBC_DRIVER;
+
     private String pluginName = "decoderbufs";
 
     private String slotName = "flink";
@@ -126,7 +128,7 @@ public class PostgresSourceConfigFactory extends JdbcSourceConfigFactory {
                 closeIdleReaders,
                 props,
                 dbzConfiguration,
-                JDBC_DRIVER,
+                driverClassName,
                 hostname,
                 port,
                 username,
@@ -154,6 +156,11 @@ public class PostgresSourceConfigFactory extends JdbcSourceConfigFactory {
      */
     public void schemaList(String[] schemaList) {
         this.schemaList = Arrays.asList(schemaList);
+    }
+
+    /** JDBC driver class. HighGo uses {@code com.highgo.jdbc.Driver}. */
+    public void driverClassName(String driverClassName) {
+        this.driverClassName = driverClassName;
     }
 
     /**
